@@ -6,21 +6,60 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import LinearSegmentedColormap
 from scipy.signal import chirp, stft
 
 SAMPLE_RATE = 16_000
 DURATION = 8
+COLORS = [
+    "#0b1516",
+    "#102b29",
+    "#21665a",
+    "#64b89c",
+    "#d6f5c4",
+]
+
+COLORMAP = LinearSegmentedColormap.from_list(
+    "forest_signal", COLORS
+)
 
 
 def generate_signal():
     t = np.arange(SAMPLE_RATE * DURATION) / SAMPLE_RATE
 
-    fundamental = chirp(t, f0=220, f1=880, t1=DURATION)
-    harmonic = 0.5 * chirp(t, f0=440, f1=1760, t1=DURATION)
-    descending = 0.35 * chirp(t, f0=1600, f1=300, t1=DURATION)
+    frequency = (
+        240
+        + 75 * np.sin(2 * np.pi * 0.32 * t)
+        + 25 * np.sin(2 * np.pi * 0.8 * t)
+    )
 
-    return fundamental + harmonic + descending
+    phase = 2 * np.pi * np.cumsum(frequency) / SAMPLE_RATE
 
+    signal = np.zeros_like(t)
+
+    for n in range(1, 8):
+        envelope = 0.65 + 0.35 * np.sin(
+            2 * np.pi * (0.15 + n * 0.035) * t + n * 0.6
+        )
+
+        signal += envelope * np.sin(n * phase) / n**0.85
+
+    # Secondary melodic structure
+    counter_frequency = 420 + 90 * np.sin(
+        2 * np.pi * 0.21 * t + 1.2
+    )
+
+    counter_phase = (
+        2 * np.pi * np.cumsum(counter_frequency) / SAMPLE_RATE
+    )
+
+    signal += 0.35 * np.sin(counter_phase)
+    signal += 0.16 * np.sin(2 * counter_phase)
+
+    # Fade in and out
+    signal *= np.sin(np.pi * t / DURATION)**0.35
+
+    return signal / np.max(np.abs(signal))
 
 def generate_spectrogram(signal):
     frequencies, times, z = stft(
@@ -41,28 +80,27 @@ def generate_spectrogram(signal):
 
 def render(frequencies, times, db):
     fig, ax = plt.subplots(
-        figsize=(12, 4),
-        facecolor="#111820"
+        figsize=(12, 3.5),
+        facecolor=COLORS[0]
+    )
+
+    fig.subplots_adjust(
+        left=0, right=1, bottom=0, top=1
     )
 
     ax.pcolormesh(
-        times, frequencies, db,
+        times,
+        frequencies,
+        db,
         shading="auto",
-        cmap="magma",
+        cmap=COLORMAP,
         vmin=-65,
         vmax=0,
     )
 
     ax.set_ylim(0, 2500)
     ax.set_xlim(0, DURATION)
-    ax.set_xlabel("Time (s)", color="white")
-    ax.set_ylabel("Frequency (Hz)", color="white")
-    ax.tick_params(colors="white")
-
-    for spine in ax.spines.values():
-        spine.set_visible(False)
-
-    fig.tight_layout()
+    ax.set_axis_off()
 
     output = (
         Path(__file__).resolve().parents[1]
@@ -71,9 +109,14 @@ def render(frequencies, times, db):
     )
 
     output.parent.mkdir(exist_ok=True)
-    fig.savefig(output, dpi=160, facecolor=fig.get_facecolor())
-    plt.close(fig)
 
+    fig.savefig(
+        output,
+        dpi=160,
+        facecolor=fig.get_facecolor()
+    )
+
+    plt.close(fig)
     print(f"Saved: {output}")
 
 
